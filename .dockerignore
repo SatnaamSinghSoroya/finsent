@@ -1,0 +1,9 @@
+.venv/
+data/
+mlflow_data/
+mlruns/
+__pycache__/
+.pytest_cache/
+*.png
+*.csv
+.git/

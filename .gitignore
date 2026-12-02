@@ -1,0 +1,13 @@
+.venv/
+data/
+models/
+mlflow_data/
+mlruns/
+__pycache__/
+.pytest_cache/
+*.png
+*.csv
+*.keras
+.DS_Store
+.env
+report.txt

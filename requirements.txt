@@ -1,0 +1,14 @@
+tensorflow==2.21.0
+keras-hub==0.33.0
+mlflow
+datasets
+pandas
+scikit-learn
+scipy
+matplotlib
+yfinance
+fastapi
+uvicorn
+httpx
+pytest
+xgboost

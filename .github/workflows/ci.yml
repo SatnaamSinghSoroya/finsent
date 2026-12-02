@@ -1,0 +1,18 @@
+# .github/workflows/ci.yml
+# every push: install, run tests with the fake model, make sure the API code still works
+
+name: ci
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install fastapi uvicorn httpx pytest
+      - run: pytest -q
+        env:
+          FAKE_MODEL: "1"

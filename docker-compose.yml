@@ -1,0 +1,16 @@
+# docker-compose.yml
+# local MLflow tracking server (experiments, metrics, model files)
+# open http://localhost:5001 after: docker compose up -d
+
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - ./mlflow_data:/mlflow   # keeps runs around after the container stops
+    command: >
+      mlflow server
+      --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
