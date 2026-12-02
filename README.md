@@ -83,10 +83,29 @@ Information coefficient: **0.0088 (p = 0.37)**.
 | Container image | 1.03 GB (compressed) in ECR, us-east-2 |
 | Lambda memory / timeout | 3,008 MB / 300 s |
 | First-ever cold start | ~131 s (image layers pulled lazily from ECR on first use) |
-| Warm request | ~2.3 s end to end |
+| Later cold start (after image caching) | ~97 s |
+| Warm request, 1 headline | ~2.3 s end to end |
+| Warm request, batch of 30 headlines | ~4.5 to 6.5 s (about 0.2 s per headline) |
 | Unauthorized request | ~0.13 s, HTTP 401 |
 | Local (M3 MacBook Air) | 5.9 s cold, 0.42 s warm |
 | Estimated monthly cost | about $0.10 (ECR storage); Lambda usage stays within the always-free tier |
+
+## Monitoring: prediction drift (PSI)
+
+Every prediction is written to CloudWatch Logs as a JSON line. `drift_check.py` compares the live mix of predicted labels against the held-out test set using the Population Stability Index (PSI < 0.1 stable, 0.1 to 0.25 watch, > 0.25 retrain), the same metric banks use to monitor credit models.
+
+| Scenario | Live mix (bearish / bullish / neutral) | PSI | Verdict |
+|---|---|---|---|
+| Reference (test set labels) | 0.16 / 0.19 / 0.65 | n/a | n/a |
+| Normal traffic (61 random test headlines) | 0.18 / 0.23 / 0.59 | 0.014 | Stable |
+| Simulated sell-off (30 bearish-only headlines) | 0.87 / 0.00 / 0.13 | 3.412 | Alert: retrain |
+
+```bash
+aws logs filter-log-events --log-group-name /aws/lambda/finsent-api --region us-east-2 \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) --filter-pattern '"prediction"' \
+  --query 'events[].message' --output text > /tmp/live_logs.txt
+python drift_check.py /tmp/live_logs.txt
+```
 
 ## How to run
 
@@ -117,7 +136,7 @@ Backtest variants: `COST=0`, `LONG_ONLY=1`, `THRESHOLD=0.5` can be set as enviro
 - Survivorship bias: the 30 tickers are companies that still exist today.
 - 2016 to 2020 was a strong bull market, which penalizes short positions.
 - Analyst headlines are a narrow news source; intraday reaction (minutes after publication) is a more promising horizon than next-day returns.
-- Cold starts could be reduced by converting the model to a lighter runtime (LiteRT / ONNX) and slimming the image.
+- Cold starts (~97 s) are the main serving weakness; converting the model to a lighter runtime (LiteRT / ONNX) and slimming the image would cut them substantially.
 - Planned: Terraform for the AWS stack, GitHub Actions deployment via OIDC, and scheduled drift monitoring.
 
 *Research project for educational purposes only; not investment advice.*
