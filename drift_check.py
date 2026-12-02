@@ -1,11 +1,11 @@
 # drift_check.py
-# compares what the live API is predicting vs what the model saw on the test set
-# uses PSI (population stability index), the same metric banks use to monitor credit models
-#   PSI < 0.1  fine | 0.1 - 0.25  keep an eye on it | > 0.25  retrain
+# compares the labels the live API has been predicting with the label mix in the test set.
+# PSI under 0.1 = stable, 0.1 to 0.25 = worth watching, over 0.25 = retrain
+#
 # usage:
-#   aws logs filter-log-events --log-group-name /aws/lambda/finsent-api \
-#       --filter-pattern '"prediction"' --query 'events[].message' --output text > live_logs.txt
-#   python drift_check.py live_logs.txt
+#   aws logs filter-log-events --log-group-name /aws/lambda/finsent-api --region us-east-2 \
+#       --filter-pattern '"prediction"' --query 'events[].message' --output text > /tmp/live_logs.txt
+#   python drift_check.py /tmp/live_logs.txt
 
 import json
 import sys
@@ -16,20 +16,20 @@ NAMES = ["bearish", "bullish", "neutral"]
 
 
 def psi(expected, actual):
-    # small floor so we never divide by zero or take log(0)
+    # floor at 0.0001 so a missing label doesn't cause log(0)
     e = np.clip(np.array(expected), 1e-4, None)
     a = np.clip(np.array(actual), 1e-4, None)
     return float(np.sum((a - e) * np.log(a / e)))
 
 
-# reference = label mix in our held-out test set
+# label mix in the test set
 test_df = pd.read_csv("data/test.csv")
 ref = test_df["label"].value_counts(normalize=True).reindex([0, 1, 2], fill_value=0).values
 
-# live = label mix of what the API actually predicted
+# label mix the API predicted (the aws cli separates messages with tabs)
 rows = []
 for line in open(sys.argv[1]):
-    for chunk in line.strip().split("\t"):  # aws cli puts several messages on one line, tab separated
+    for chunk in line.strip().split("\t"):
         if '"prediction"' in chunk:
             rows.append(json.loads(chunk))
 live = pd.DataFrame(rows)

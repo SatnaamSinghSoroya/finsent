@@ -1,9 +1,8 @@
 # train.py
-# fine-tunes DistilBERT (KerasHub, TensorFlow backend) on financial headlines
-# logs everything to MLflow and saves the model to models/finsent.keras
+# fine-tunes DistilBERT on the headlines, logs the run to MLflow, saves models/finsent.keras
 
 import os
-os.environ["KERAS_BACKEND"] = "tensorflow"  # must be set before keras is imported
+os.environ["KERAS_BACKEND"] = "tensorflow"  # has to be set before keras is imported
 
 import json
 import keras
@@ -14,13 +13,13 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.utils.class_weight import compute_class_weight
 
-# knobs (change these and re-run, MLflow will keep track)
+# settings (EPOCHS and QUICK can be changed from the command line)
 PRESET = os.getenv("PRESET", "distil_bert_base_en_uncased")
-SEQ_LEN = 64      # headlines are short, 64 tokens is plenty
+SEQ_LEN = 64      # headlines are short
 BATCH = 32
 EPOCHS = int(os.getenv("EPOCHS", "3"))
-LR = 2e-5         # small lr, we are nudging a pretrained model not training from zero
-QUICK = os.getenv("QUICK") == "1"  # QUICK=1 uses a tiny slice to smoke test the script
+LR = 2e-5         # small, since the model is already pretrained
+QUICK = os.getenv("QUICK") == "1"  # QUICK=1 trains on a small sample to check the script runs
 
 mlflow.set_tracking_uri(os.getenv("MLFLOW_URI", "http://localhost:5001"))
 mlflow.set_experiment("finsent")
@@ -28,16 +27,16 @@ mlflow.set_experiment("finsent")
 train_df = pd.read_csv("data/train.csv")
 val_df = pd.read_csv("data/val.csv")
 test_df = pd.read_csv("data/test.csv")
-train_df = train_df.sample(frac=1.0, random_state=42)  # shuffle! the csv is sorted by label
+train_df = train_df.sample(frac=1.0, random_state=42)  # shuffle, the csv is sorted by label
 if QUICK:
-    train_df, val_df, test_df = train_df.sample(n=256, random_state=0), val_df[:64], test_df[:64]
+    train_df, val_df, test_df = train_df[:256], val_df[:64], test_df[:64]
 
-# neutral is most of the data, so weight the rare classes up
+# most headlines are neutral, so give bearish and bullish more weight
 weights = compute_class_weight("balanced", classes=np.array([0, 1, 2]), y=train_df["label"])
 class_weight = {i: float(w) for i, w in enumerate(weights)}
 
 
-# tiny self-written callback so every epoch shows up as a chart in MLflow
+# sends each epoch's loss and accuracy to MLflow
 class MlflowLogger(keras.callbacks.Callback):
     def on_epoch_end(self, epoch, logs=None):
         mlflow.log_metrics({k: float(v) for k, v in (logs or {}).items()}, step=epoch)
@@ -74,9 +73,8 @@ with mlflow.start_run(run_name=f"distilbert-{EPOCHS}ep"):
         ],
     )
 
-    # final score on data the model never saw during training or tuning
-    logits = model.predict(test_df["text"].tolist(), batch_size=BATCH)
-    preds = logits.argmax(axis=1)
+    # final score on the test set
+    preds = model.predict(test_df["text"].tolist(), batch_size=BATCH).argmax(axis=1)
     acc = accuracy_score(test_df["label"], preds)
     f1 = f1_score(test_df["label"], preds, average="macro")
     mlflow.log_metrics({"test_accuracy": acc, "test_macro_f1": f1})
@@ -84,8 +82,7 @@ with mlflow.start_run(run_name=f"distilbert-{EPOCHS}ep"):
 
     os.makedirs("models", exist_ok=True)
     model.save("models/finsent.keras")
-    # keras keeps the optimizer state (2x the weights) in the file, which serving doesn't need.
-    # reloading with compile=False drops it, then we save again: about 1/3 the size, same predictions
+    # the saved file includes optimizer state the API doesn't need (767MB).
+    # loading without it and saving again brings it down to 256MB
     keras.saving.load_model("models/finsent.keras", compile=False).save("models/finsent.keras")
     mlflow.log_artifact("models/finsent.keras", artifact_path="model")
-    mlflow.set_tag("stage", "candidate")  # promote to "production" by hand in the UI once happy
